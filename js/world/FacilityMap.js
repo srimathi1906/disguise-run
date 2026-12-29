@@ -269,7 +269,37 @@ export class FacilityMap {
         solids.push(door);
       }
     }
+    // Include solid decorative props for environment collision
+    for (const p of this.props) {
+      if (p.type === 'mat') continue;
+      if (p.r) {
+        solids.push({ x: p.x - p.r * 0.8, y: p.y - p.r * 0.8, w: p.r * 1.6, h: p.r * 1.6 });
+      } else {
+        solids.push({ x: p.x, y: p.y, w: p.w, h: p.h });
+      }
+    }
     return solids;
+  }
+
+  getInteractiveNear(player) {
+    const px = player.x + player.width / 2;
+    const py = player.y + player.height / 2;
+
+    const interactables = [
+      { x: 774, y: 382, r: 58, label: 'INSPECT VAULT CORE', message: 'Vault Core locked! Need security clearance.' },
+      { x: 117, y: 52, r: 56, label: 'USE CONSOLE', message: 'Cameras paused briefly (placeholder).' },
+      { x: 290, y: 52, r: 56, label: 'CHECK LOGS', message: 'Patrol schedules downloaded.' },
+      { x: 706, y: 49, r: 50, label: 'POUR COFFEE', message: 'Fresh espresso! +1 stealth morale.' },
+      { x: 900, y: 67, r: 54, label: 'VENDING MACHINE', message: 'Grabbed a quick snack.' },
+      { x: 116, y: 344, r: 56, label: 'CHECK DESK', message: 'Visitor badge spotted.' },
+    ];
+
+    for (const item of interactables) {
+      if (Math.hypot(px - item.x, py - item.y) <= item.r) {
+        return item;
+      }
+    }
+    return null;
   }
 
   render(renderer) {
