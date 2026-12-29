@@ -8,9 +8,9 @@ export const CONFIG = {
     maxDeltaTime: 0.05, // Clamp dt to 50ms to prevent tunneling on tab switch
   },
   player: {
-    width: 36,
-    height: 36,
-    speed: 260, // pixels per second
+    width: 28,
+    height: 28,
+    speed: 240, // pixels per second
     colors: {
       default: '#4f8cff',
       disguised: '#38c172',

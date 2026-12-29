@@ -1,28 +1,31 @@
 import { Player } from '../entities/Player.js';
+import { FacilityMap } from '../world/FacilityMap.js';
 
 export class GameScene {
   constructor(config) {
     this.config = config;
+    this.map = null;
     this.player = null;
   }
 
   init() {
-    const startX = (this.config.canvas.width - this.config.player.width) / 2;
-    const startY = (this.config.canvas.height - this.config.player.height) / 2;
+    this.map = new FacilityMap(this.config.canvas.width, this.config.canvas.height);
 
+    // Spawn player in the public lobby
     this.player = new Player({
-      x: startX,
-      y: startY,
+      x: 138,
+      y: 420,
       config: this.config,
     });
   }
 
   update(dt, input) {
-    this.player.update(dt, input);
+    this.map.update(dt, this.player);
+    this.player.update(dt, input, this.map.getSolidRects());
   }
 
   render(renderer) {
-    renderer.drawGrid(this.config.grid.size, this.config.grid.color);
+    this.map.render(renderer);
     this.player.render(renderer);
   }
 }
