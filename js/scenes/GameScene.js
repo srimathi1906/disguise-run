@@ -1,4 +1,5 @@
 import { Player } from '../entities/Player.js';
+import { Guard } from '../entities/Guard.js';
 import { FacilityMap } from '../world/FacilityMap.js';
 
 export class GameScene {
@@ -6,6 +7,7 @@ export class GameScene {
     this.config = config;
     this.map = null;
     this.player = null;
+    this.guards = [];
     this.activePrompt = null;
     this.toastText = '';
     this.toastTimer = 0;
@@ -20,6 +22,16 @@ export class GameScene {
       y: 420,
       config: this.config,
     });
+
+    // Spawn patrolling guards matching the facility's patrol zones
+    this.guards = this.map.patrolZones.map(
+      (zone) =>
+        new Guard({
+          waypoints: zone.points,
+          speed: zone.label === 'PATROL B' ? 62 : 70,
+          visionRange: 120,
+        })
+    );
   }
 
   update(dt, input) {
@@ -29,6 +41,13 @@ export class GameScene {
 
     if (this.player.disguiseKey !== prevDisguise) {
       this.showToast(`DISGUISE: ${this.player.currentDisguise.name}`);
+    }
+
+    const center = this.player.getCenter();
+    const currentRoom = this.map.getRoomAt(center.x, center.y);
+
+    for (const guard of this.guards) {
+      guard.update(dt, this.player, currentRoom);
     }
 
     this.activePrompt = this.map.getInteractiveNear(this.player);
@@ -48,9 +67,80 @@ export class GameScene {
 
   render(renderer) {
     this.map.render(renderer);
+
+    for (const guard of this.guards) {
+      guard.render(renderer);
+    }
+
     this.player.render(renderer);
     this.drawPrompt(renderer.ctx);
     this.drawToast(renderer.ctx, renderer.width);
+    this.drawDisguiseHud(renderer.ctx, renderer.height);
+  }
+
+  drawDisguiseHud(ctx, canvasHeight) {
+    const keys = ['1', '2', '3'];
+    const slotW = 86;
+    const slotH = 38;
+    const gap = 8;
+    const startX = 22;
+    const startY = canvasHeight - slotH - 18;
+
+    const center = this.player.getCenter();
+    const room = this.map.getRoomAt(center.x, center.y);
+    const isAllowed =
+      !room || !room.allowedDisguises || room.allowedDisguises.includes(this.player.currentDisguise.id);
+
+    ctx.save();
+    for (let i = 0; i < keys.length; i++) {
+      const key = keys[i];
+      const d = this.player.disguises[key];
+      const active = this.player.disguiseKey === key;
+      const x = startX + i * (slotW + gap);
+
+      ctx.fillStyle = active ? 'rgba(15, 23, 42, 0.96)' : 'rgba(15, 23, 42, 0.72)';
+      ctx.strokeStyle = active ? d.accent : 'rgba(148, 163, 184, 0.35)';
+      ctx.lineWidth = active ? 2.5 : 1.2;
+      ctx.beginPath();
+      ctx.roundRect(x, startY, slotW, slotH, 7);
+      ctx.fill();
+      ctx.stroke();
+
+      // Color swatch dot
+      ctx.fillStyle = d.suit;
+      ctx.beginPath();
+      ctx.arc(x + 15, startY + slotH / 2, 7, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Key & label
+      ctx.fillStyle = active ? '#f8fafc' : '#94a3b8';
+      ctx.font = '700 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`[${key}] ${d.short}`, x + 28, startY + slotH / 2 - 4);
+
+      ctx.fillStyle = active ? d.accent : '#64748b';
+      ctx.font = '600 8px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.fillText(active ? 'ACTIVE' : 'SWITCH', x + 28, startY + slotH / 2 + 8);
+    }
+
+    // Room clearance badge
+    const badgeX = startX + keys.length * (slotW + gap) + 6;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+    ctx.strokeStyle = isAllowed ? '#22c55e' : '#ef4444';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(badgeX, startY + 6, 126, 26, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = isAllowed ? '#4ade80' : '#f87171';
+    ctx.font = '700 9px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(isAllowed ? 'ACCESS: ALLOWED' : 'ACCESS: RESTRICTED', badgeX + 63, startY + 19);
+
+    ctx.restore();
   }
 
   drawPrompt(ctx) {

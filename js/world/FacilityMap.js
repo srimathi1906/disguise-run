@@ -18,6 +18,7 @@ export class FacilityMap {
         tile: '#3a455c',
         tileSize: 32,
         restricted: false,
+        allowedDisguises: ['guard', 'maintenance', 'office'],
       },
       {
         id: 'control',
@@ -31,6 +32,7 @@ export class FacilityMap {
         tileSize: 28,
         restricted: true,
         accent: '#f59e0b',
+        allowedDisguises: ['guard'],
       },
       {
         id: 'hallway',
@@ -43,6 +45,7 @@ export class FacilityMap {
         tile: '#364154',
         tileSize: 30,
         restricted: false,
+        allowedDisguises: ['guard', 'maintenance', 'office'],
       },
       {
         id: 'breakroom',
@@ -55,6 +58,7 @@ export class FacilityMap {
         tile: '#3e4d5e',
         tileSize: 26,
         restricted: false,
+        allowedDisguises: ['guard', 'maintenance', 'office'],
       },
       {
         id: 'checkpoint',
@@ -68,6 +72,7 @@ export class FacilityMap {
         tileSize: 24,
         restricted: false,
         checkpoint: true,
+        allowedDisguises: ['guard', 'maintenance', 'office'],
       },
       {
         id: 'vault',
@@ -81,6 +86,7 @@ export class FacilityMap {
         tileSize: 24,
         restricted: true,
         accent: '#ef4444',
+        allowedDisguises: ['guard'],
       },
       {
         id: 'north_wing',
@@ -94,6 +100,7 @@ export class FacilityMap {
         tileSize: 24,
         restricted: true,
         accent: '#f59e0b',
+        allowedDisguises: ['guard', 'maintenance'],
       },
     ];
 
@@ -279,6 +286,15 @@ export class FacilityMap {
       }
     }
     return solids;
+  }
+
+  getRoomAt(x, y) {
+    for (const room of this.rooms) {
+      if (x >= room.x && x <= room.x + room.w && y >= room.y && y <= room.y + room.h) {
+        return room;
+      }
+    }
+    return null;
   }
 
   getInteractiveNear(player) {
