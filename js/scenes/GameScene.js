@@ -12,49 +12,67 @@ export class GameScene {
     this.toastText = '';
     this.toastTimer = 0;
 
-    // Detection & failure state
-    this.suspicion = 0; // 0..1 global exposure meter
+    // Detection, failure & win state
+    this.suspicion = 0;
     this.failed = false;
+    this.completed = false;
     this.failReason = '';
-    this.graceTimer = 1.0; // Brief spawn grace period
+    this.graceTimer = 1.0;
   }
 
   init() {
     this.map = new FacilityMap(this.config.canvas.width, this.config.canvas.height);
 
-    // Spawn player in the public lobby
+    // Spawn player in Level 1 Start Bay
     this.player = new Player({
-      x: 138,
-      y: 420,
+      x: 96,
+      y: 256,
       config: this.config,
     });
 
-    // Spawn specialized guard types matching the facility's patrol zones
-    const zoneTypes = {
-      'PATROL A': 'office_sec',
-      'PATROL B': 'security',
-      'PATROL C': 'supervisor',
-    };
-
-    this.guards = this.map.patrolZones.map(
-      (zone) =>
-        new Guard({
-          type: zoneTypes[zone.label] || 'security',
-          waypoints: zone.points,
-        })
-    );
+    // Low-hazard training guards (slower speed, readable routes)
+    this.guards = this.map.patrolZones.map((zone) => {
+      const g = new Guard({
+        type: zone.type,
+        waypoints: zone.points,
+      });
+      g.speed = Math.max(46, g.speed - 18); // Gentle training pace
+      return g;
+    });
 
     this.suspicion = 0;
     this.failed = false;
+    this.completed = false;
     this.failReason = '';
     this.graceTimer = 1.0;
     this.toastText = '';
     this.toastTimer = 0;
   }
 
+  getTutorialHint(currentRoom) {
+    if (!currentRoom) return 'Use WASD or Arrow keys to move through the facility.';
+    switch (currentRoom.id) {
+      case 'start':
+        return 'LEVEL 1 TRAINING: Walk right into the Office Wing as [3] OFFICE EMPLOYEE.';
+      case 'office_zone':
+        return this.player.currentDisguise.id === 'maintenance'
+          ? 'Switch to [3] OFFICE or [1] GUARD to pass OFFICE SEC safely!'
+          : 'Great! Next, use the green SAFE zone and press [2] for MAINTENANCE.';
+      case 'maint_zone':
+        return this.player.currentDisguise.id === 'office'
+          ? 'Press [2] MAINT (or [1] GUARD) to pass the SUPERVISOR safely!'
+          : 'Nice! Switch to [1] GUARD before entering the Security Exit.';
+      case 'security_zone':
+        return this.player.currentDisguise.id === 'guard'
+          ? 'Perfect! Walk straight into the glowing green EXIT →'
+          : 'Press [1] GUARD immediately to pass SECURITY and reach the EXIT!';
+      default:
+        return '';
+    }
+  }
+
   update(dt, input) {
-    // Allow quick restart when caught
-    if (this.failed) {
+    if (this.failed || this.completed) {
       if (input.wasPressed('KeyR') || input.wasPressed('Enter') || input.wasPressed('Space')) {
         this.init();
       }
@@ -67,14 +85,12 @@ export class GameScene {
 
     const prevDisguise = this.player.disguiseKey;
     this.map.update(dt, this.player);
-    const solids = this.map.getSolidRects();
-    this.player.update(dt, input, solids);
+    this.player.update(dt, input, this.map.getSolidRects());
 
     if (this.player.disguiseKey !== prevDisguise) {
       this.showToast(`DISGUISE: ${this.player.currentDisguise.name}`);
     }
 
-    // Walls + closed doors block guard line of sight (props like desks do not fully hide)
     const visionOccluders = [
       ...this.map.walls,
       ...this.map.doors.filter((d) => d.openAmount < 0.7),
@@ -82,6 +98,12 @@ export class GameScene {
 
     const center = this.player.getCenter();
     const currentRoom = this.map.getRoomAt(center.x, center.y);
+
+    // Level 1 complete check
+    if (this.map.isInExit(center.x, center.y)) {
+      this.completed = true;
+      return;
+    }
 
     let maxGuardSuspicion = 0;
     let alertingGuard = null;
@@ -98,7 +120,7 @@ export class GameScene {
       }
     }
 
-    // Restricted area exposure check (slowly builds suspicion if unauthorized inside a restricted room)
+    // Gentle restricted-area exposure for training
     const inRestrictedWrongDisguise =
       currentRoom &&
       currentRoom.restricted &&
@@ -106,12 +128,11 @@ export class GameScene {
       !currentRoom.allowedDisguises.includes(this.player.currentDisguise.id);
 
     if (this.graceTimer <= 0 && inRestrictedWrongDisguise) {
-      this.suspicion = Math.min(1, this.suspicion + dt * 0.22);
+      this.suspicion = Math.min(1, this.suspicion + dt * 0.14);
     } else {
-      this.suspicion = Math.max(0, this.suspicion - dt * 0.35);
+      this.suspicion = Math.max(0, this.suspicion - dt * 0.45);
     }
 
-    // Effective exposure is the higher of guard suspicion or restricted-area exposure
     const effectiveSuspicion = Math.max(this.suspicion, maxGuardSuspicion);
 
     if (alertingGuard) {
@@ -140,7 +161,7 @@ export class GameScene {
 
   showToast(text) {
     this.toastText = text;
-    this.toastTimer = 2.4;
+    this.toastTimer = 2.6;
   }
 
   render(renderer) {
@@ -152,17 +173,52 @@ export class GameScene {
 
     this.player.render(renderer);
 
+    const center = this.player.getCenter();
+    const currentRoom = this.map.getRoomAt(center.x, center.y);
     const maxGuardSuspicion = this.guards.reduce((m, g) => Math.max(m, g.suspicion), 0);
     const effectiveSuspicion = Math.max(this.suspicion, maxGuardSuspicion);
 
+    this.drawTutorialBanner(renderer.ctx, renderer.width, this.getTutorialHint(currentRoom));
     this.drawPrompt(renderer.ctx);
     this.drawToast(renderer.ctx, renderer.width);
     this.drawDisguiseHud(renderer.ctx, renderer.height);
     this.drawSuspicionBar(renderer.ctx, renderer.width, effectiveSuspicion);
 
     if (this.failed) {
-      this.drawFailureOverlay(renderer.ctx, renderer.width, renderer.height);
+      this.drawEndOverlay(renderer.ctx, renderer.width, renderer.height, 'CAUGHT!', '#ef4444', this.failReason);
+    } else if (this.completed) {
+      this.drawEndOverlay(
+        renderer.ctx,
+        renderer.width,
+        renderer.height,
+        'LEVEL 1 COMPLETE!',
+        '#4ade80',
+        'You mastered disguise switching for all 3 guard types.'
+      );
     }
+  }
+
+  drawTutorialBanner(ctx, canvasWidth, text) {
+    if (!text) return;
+    ctx.save();
+    ctx.font = '600 11px system-ui, -apple-system, sans-serif';
+    const w = Math.min(canvasWidth - 220, ctx.measureText(text).width + 28);
+    const x = 22;
+    const y = 24;
+
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, 28, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#e0f2fe';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, x + 14, y + 14.5);
+    ctx.restore();
   }
 
   drawSuspicionBar(ctx, canvasWidth, value) {
@@ -195,25 +251,25 @@ export class GameScene {
     ctx.restore();
   }
 
-  drawFailureOverlay(ctx, width, height) {
+  drawEndOverlay(ctx, width, height, title, color, subtitle) {
     ctx.save();
-    ctx.fillStyle = 'rgba(10, 12, 18, 0.78)';
+    ctx.fillStyle = 'rgba(10, 12, 18, 0.80)';
     ctx.fillRect(0, 0, width, height);
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
 
-    ctx.fillStyle = '#ef4444';
-    ctx.font = '800 48px system-ui, sans-serif';
-    ctx.fillText('CAUGHT!', width / 2, height / 2 - 28);
+    ctx.fillStyle = color;
+    ctx.font = '800 44px system-ui, sans-serif';
+    ctx.fillText(title, width / 2, height / 2 - 28);
 
     ctx.fillStyle = '#e2e8f0';
     ctx.font = '600 15px system-ui, sans-serif';
-    ctx.fillText(this.failReason, width / 2, height / 2 + 12);
+    ctx.fillText(subtitle, width / 2, height / 2 + 12);
 
     ctx.fillStyle = '#facc15';
     ctx.font = '700 13px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.fillText('Press R, Enter, or Space to retry', width / 2, height / 2 + 48);
+    ctx.fillText('Press R, Enter, or Space to play again', width / 2, height / 2 + 48);
     ctx.restore();
   }
 
@@ -275,7 +331,6 @@ export class GameScene {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(isAllowed ? 'ACCESS: ALLOWED' : 'ACCESS: RESTRICTED', badgeX + 63, startY + 19);
-
     ctx.restore();
   }
 
@@ -287,8 +342,7 @@ export class GameScene {
 
     ctx.save();
     ctx.font = '700 10px ui-monospace, SFMono-Regular, Menlo, monospace';
-    const padX = 8;
-    const w = ctx.measureText(text).width + padX * 2;
+    const w = ctx.measureText(text).width + 16;
     const h = 20;
 
     ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
@@ -315,7 +369,7 @@ export class GameScene {
     ctx.font = '700 12px ui-monospace, SFMono-Regular, Menlo, monospace';
     const w = ctx.measureText(this.toastText).width + 24;
     const x = (canvasWidth - w) / 2;
-    const y = 26;
+    const y = 60;
 
     ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
     ctx.strokeStyle = '#facc15';
