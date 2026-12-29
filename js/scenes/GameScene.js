@@ -22,6 +22,10 @@ export class GameScene {
     this.suspicion = 0;
     this.maxSuspicionReached = 0;
     this.elapsedTime = 0;
+    this.timeLimit = 65; // Level 2 countdown seconds
+    this.timeRemaining = 65;
+    this.penaltyCooldown = 0;
+    this.penaltiesTaken = 0;
     this.finalScore = 0;
     this.particles = [];
     this.endButtons = [];
@@ -58,6 +62,10 @@ export class GameScene {
     this.suspicion = 0;
     this.maxSuspicionReached = 0;
     this.elapsedTime = 0;
+    this.timeLimit = 65;
+    this.timeRemaining = this.timeLimit;
+    this.penaltyCooldown = 0;
+    this.penaltiesTaken = 0;
     this.finalScore = 0;
     this.particles = [];
     this.endButtons = [];
@@ -98,9 +106,13 @@ export class GameScene {
 
   computeScore() {
     const base = 1000;
-    const timeBonus = Math.max(0, Math.round((60 - this.elapsedTime) * 10));
+    const timeBonus =
+      this.level === 2
+        ? Math.round(this.timeRemaining * 25)
+        : Math.max(0, Math.round((60 - this.elapsedTime) * 10));
     const stealthBonus = Math.round((1 - this.maxSuspicionReached) * 500);
-    return base + timeBonus + stealthBonus;
+    const cleanBonus = this.level === 2 && this.penaltiesTaken === 0 ? 400 : 0;
+    return base + timeBonus + stealthBonus + cleanBonus;
   }
 
   getTutorialHint(currentRoom) {
@@ -147,6 +159,19 @@ export class GameScene {
     }
 
     this.elapsedTime += dt;
+
+    if (this.level === 2) {
+      this.timeRemaining = Math.max(0, this.timeRemaining - dt);
+      if (this.penaltyCooldown > 0) {
+        this.penaltyCooldown = Math.max(0, this.penaltyCooldown - dt);
+      }
+      if (this.timeRemaining <= 0) {
+        this.failed = true;
+        this.sound.playAlert();
+        this.failReason = 'Time expired before reaching the Core Exit!';
+        return;
+      }
+    }
 
     if (this.graceTimer > 0) {
       this.graceTimer = Math.max(0, this.graceTimer - dt);
@@ -218,6 +243,14 @@ export class GameScene {
       this.sound.playSuspicionTick(effectiveSuspicion);
     }
 
+    // Level 2 time penalty when guard suspicion spikes (with fair 3s recovery cooldown)
+    if (this.level === 2 && effectiveSuspicion > 0.45 && this.penaltyCooldown <= 0) {
+      this.timeRemaining = Math.max(0, this.timeRemaining - 4);
+      this.penaltyCooldown = 3.0;
+      this.penaltiesTaken += 1;
+      this.showToast('MISTAKE: -4s TIME PENALTY!');
+    }
+
     if (alertingGuard) {
       this.failed = true;
       this.sound.playAlert();
@@ -264,6 +297,8 @@ export class GameScene {
 
     if (this.level === 1) {
       this.tutorial.render(renderer.ctx, renderer.width);
+    } else if (this.level === 2) {
+      this.drawCountdownHud(renderer.ctx, renderer.width);
     }
     this.drawPrompt(renderer.ctx);
     this.drawToast(renderer.ctx, renderer.width);
@@ -310,6 +345,36 @@ export class GameScene {
         ]
       );
     }
+  }
+
+  drawCountdownHud(ctx, canvasWidth) {
+    const t = this.timeRemaining;
+    const mins = Math.floor(t / 60);
+    const secs = Math.floor(t % 60);
+    const text = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+    const urgent = t <= 10;
+    const warn = t <= 20 && !urgent;
+
+    ctx.save();
+    const w = 134;
+    const h = 34;
+    const x = canvasWidth / 2 - w / 2;
+    const y = 18;
+
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+    ctx.strokeStyle = urgent ? '#ef4444' : warn ? '#f59e0b' : '#38bdf8';
+    ctx.lineWidth = urgent ? 2.5 : 1.5;
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = urgent ? '#f87171' : warn ? '#fcd34d' : '#f8fafc';
+    ctx.font = '800 17px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, canvasWidth / 2, y + h / 2 + 1);
+    ctx.restore();
   }
 
   drawTutorialBanner(ctx, canvasWidth, text) {
