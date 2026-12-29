@@ -26,7 +26,10 @@ export class GameScene {
     this.timeRemaining = 65;
     this.penaltyCooldown = 0;
     this.penaltiesTaken = 0;
+    this.score = 0;
     this.finalScore = 0;
+    this.visitedRooms = new Set();
+    this.passedGuards = new Set();
     this.particles = [];
     this.endButtons = [];
     this.failed = false;
@@ -66,7 +69,10 @@ export class GameScene {
     this.timeRemaining = this.timeLimit;
     this.penaltyCooldown = 0;
     this.penaltiesTaken = 0;
+    this.score = 0;
     this.finalScore = 0;
+    this.visitedRooms = new Set();
+    this.passedGuards = new Set();
     this.particles = [];
     this.endButtons = [];
     this.failed = false;
@@ -104,6 +110,14 @@ export class GameScene {
     }
   }
 
+  addScore(points, label = '') {
+    this.score = Math.max(0, this.score + points);
+    if (label) {
+      const sign = points >= 0 ? '+' : '';
+      this.showToast(`${sign}${points} ${label}`);
+    }
+  }
+
   computeScore() {
     const base = 1000;
     const timeBonus =
@@ -111,8 +125,8 @@ export class GameScene {
         ? Math.round(this.timeRemaining * 25)
         : Math.max(0, Math.round((60 - this.elapsedTime) * 10));
     const stealthBonus = Math.round((1 - this.maxSuspicionReached) * 500);
-    const cleanBonus = this.level === 2 && this.penaltiesTaken === 0 ? 400 : 0;
-    return base + timeBonus + stealthBonus + cleanBonus;
+    const cleanBonus = this.penaltiesTaken === 0 ? 400 : 0;
+    return this.score + base + timeBonus + stealthBonus + cleanBonus;
   }
 
   getTutorialHint(currentRoom) {
@@ -194,6 +208,14 @@ export class GameScene {
     const center = this.player.getCenter();
     const currentRoom = this.map.getRoomAt(center.x, center.y);
 
+    // Checkpoint scoring: +150 for each new sector/room entered
+    if (currentRoom && !this.visitedRooms.has(currentRoom.id)) {
+      this.visitedRooms.add(currentRoom.id);
+      if (currentRoom.id !== 'start' && currentRoom.id !== 'west_entry') {
+        this.addScore(150, `CHECKPOINT: ${currentRoom.name}`);
+      }
+    }
+
     if (this.level === 1) {
       this.tutorial.update(dt, this.player, currentRoom);
     }
@@ -213,6 +235,16 @@ export class GameScene {
     for (const guard of this.guards) {
       if (this.graceTimer <= 0) {
         guard.update(dt, this.player, visionOccluders);
+
+        // Successful disguise pass bonus (+100 once per guard)
+        if (
+          guard.seesPlayer &&
+          guard.recognizesDisguise(this.player.currentDisguise.id) &&
+          !this.passedGuards.has(guard)
+        ) {
+          this.passedGuards.add(guard);
+          this.addScore(100, `BLENDED PAST ${guard.typeConfig.label}`);
+        }
 
         // Coordinate security alert in Level 2: if a guard is very suspicious, notify other guards to look toward the spot
         if (this.level === 2 && guard.suspicion > 0.55 && guard.seesPlayer) {
@@ -252,12 +284,16 @@ export class GameScene {
       this.sound.playSuspicionTick(effectiveSuspicion);
     }
 
-    // Level 2 time penalty when guard suspicion spikes (with fair 3s recovery cooldown)
-    if (this.level === 2 && effectiveSuspicion > 0.45 && this.penaltyCooldown <= 0) {
-      this.timeRemaining = Math.max(0, this.timeRemaining - 4);
+    // Time & score penalty when guard suspicion spikes (with fair 3s recovery cooldown)
+    if (effectiveSuspicion > 0.45 && this.penaltyCooldown <= 0) {
       this.penaltyCooldown = 3.0;
       this.penaltiesTaken += 1;
-      this.showToast('MISTAKE: -4s TIME PENALTY!');
+      if (this.level === 2) {
+        this.timeRemaining = Math.max(0, this.timeRemaining - 4);
+        this.addScore(-75, 'MISTAKE (-4s)');
+      } else {
+        this.addScore(-75, 'SPOTTED PENALTY');
+      }
     }
 
     if (alertingGuard) {
@@ -313,6 +349,7 @@ export class GameScene {
     this.drawToast(renderer.ctx, renderer.width);
     this.drawDisguiseHud(renderer.ctx, renderer.height);
     this.drawSuspicionBar(renderer.ctx, renderer.width, effectiveSuspicion);
+    this.drawScoreHud(renderer.ctx, renderer.width);
 
     if (this.failed) {
       this.drawEndOverlay(
@@ -406,6 +443,34 @@ export class GameScene {
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillText(text, x + 14, y + 14.5);
+    ctx.restore();
+  }
+
+  drawScoreHud(ctx, canvasWidth) {
+    const w = 160;
+    const h = 24;
+    const x = canvasWidth - w - 22;
+    const y = 58;
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(x - 6, y, w + 12, h, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#38bdf8';
+    ctx.font = '700 9px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('SCORE', x + 2, y + h / 2 + 0.5);
+
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = '800 12px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.textAlign = 'right';
+    ctx.fillText(String(this.score), x + w - 2, y + h / 2 + 0.5);
     ctx.restore();
   }
 
