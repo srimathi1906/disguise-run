@@ -1,6 +1,7 @@
 import { Player } from '../entities/Player.js';
 import { Guard } from '../entities/Guard.js';
 import { FacilityMap } from '../world/FacilityMap.js';
+import { Level2Map } from '../world/Level2Map.js';
 import { TutorialManager } from '../ui/TutorialManager.js';
 import { SoundManager } from '../core/SoundManager.js';
 
@@ -17,6 +18,7 @@ export class GameScene {
     this.toastTimer = 0;
 
     // Detection, failure, win & scoring state
+    this.level = 1;
     this.suspicion = 0;
     this.maxSuspicionReached = 0;
     this.elapsedTime = 0;
@@ -29,23 +31,27 @@ export class GameScene {
     this.graceTimer = 1.0;
   }
 
-  init() {
-    this.map = new FacilityMap(this.config.canvas.width, this.config.canvas.height);
+  init(level = this.level) {
+    this.level = level;
+    this.map =
+      level === 2
+        ? new Level2Map(this.config.canvas.width, this.config.canvas.height)
+        : new FacilityMap(this.config.canvas.width, this.config.canvas.height);
 
-    // Spawn player in Level 1 Start Bay
+    // Spawn player in start bay
     this.player = new Player({
-      x: 96,
+      x: level === 2 ? 78 : 96,
       y: 256,
       config: this.config,
     });
 
-    // Low-hazard training guards (slower speed, readable routes)
+    // Guards
     this.guards = this.map.patrolZones.map((zone) => {
       const g = new Guard({
         type: zone.type,
         waypoints: zone.points,
       });
-      g.speed = Math.max(46, g.speed - 18); // Gentle training pace
+      g.speed = level === 2 ? g.speed : Math.max(46, g.speed - 18);
       return g;
     });
 
@@ -131,12 +137,11 @@ export class GameScene {
       this.particles = this.particles.filter((p) => p.life > 0);
 
       if (input.wasPressed('KeyR')) {
-        this.init();
+        this.init(this.level);
       } else if (this.completed && input.wasPressed('Enter')) {
-        this.showToast('Level 2 coming soon! Replaying Level 1.');
-        this.init();
+        this.init(this.level === 1 ? 2 : 1);
       } else if (this.failed && (input.wasPressed('Enter') || input.wasPressed('Space'))) {
-        this.init();
+        this.init(this.level);
       }
       return;
     }
@@ -164,7 +169,9 @@ export class GameScene {
     const center = this.player.getCenter();
     const currentRoom = this.map.getRoomAt(center.x, center.y);
 
-    this.tutorial.update(dt, this.player, currentRoom);
+    if (this.level === 1) {
+      this.tutorial.update(dt, this.player, currentRoom);
+    }
 
     // Level 1 complete check
     if (this.map.isInExit(center.x, center.y)) {
@@ -255,7 +262,9 @@ export class GameScene {
     const effectiveSuspicion = Math.max(this.suspicion, maxGuardSuspicion);
     this.maxSuspicionReached = Math.max(this.maxSuspicionReached, effectiveSuspicion);
 
-    this.tutorial.render(renderer.ctx, renderer.width);
+    if (this.level === 1) {
+      this.tutorial.render(renderer.ctx, renderer.width);
+    }
     this.drawPrompt(renderer.ctx);
     this.drawToast(renderer.ctx, renderer.width);
     this.drawDisguiseHud(renderer.ctx, renderer.height);
@@ -287,17 +296,16 @@ export class GameScene {
         `Final Score: ${this.finalScore}  •  Time: ${this.elapsedTime.toFixed(1)}s  •  Peak Suspicion: ${Math.round(this.maxSuspicionReached * 100)}%`,
         [
           {
-            label: 'LEVEL 2 → (ENTER)',
+            label: this.level === 1 ? 'LEVEL 2 → (ENTER)' : 'PLAY LEVEL 1 (ENTER)',
             color: '#4ade80',
             action: () => {
-              this.init();
-              this.showToast('Level 2 coming next! Replaying Level 1.');
+              this.init(this.level === 1 ? 2 : 1);
             },
           },
           {
-            label: 'RESTART LEVEL 1 (R)',
+            label: `RESTART LEVEL ${this.level} (R)`,
             color: '#94a3b8',
-            action: () => this.init(),
+            action: () => this.init(this.level),
           },
         ]
       );
