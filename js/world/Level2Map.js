@@ -501,6 +501,12 @@ export class Level2Map {
       ctx.fillStyle = baseColor;
       ctx.fillRect(door.x - 3, door.y, 3, 6);
       ctx.fillRect(door.x - 3, door.y + door.h - 6, 3, 6);
+
+      // Floor scanner glow for checkpoint door
+      if (door.checkpoint) {
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
+        ctx.fillRect(door.x - 18, door.y, 46, door.h);
+      }
       ctx.restore();
     }
   }
