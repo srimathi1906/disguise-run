@@ -1,6 +1,7 @@
 import { Player } from '../entities/Player.js';
 import { Guard } from '../entities/Guard.js';
 import { FacilityMap } from '../world/FacilityMap.js';
+import { TutorialManager } from '../ui/TutorialManager.js';
 
 export class GameScene {
   constructor(config) {
@@ -8,6 +9,7 @@ export class GameScene {
     this.map = null;
     this.player = null;
     this.guards = [];
+    this.tutorial = new TutorialManager();
     this.activePrompt = null;
     this.toastText = '';
     this.toastTimer = 0;
@@ -47,6 +49,7 @@ export class GameScene {
     this.graceTimer = 1.0;
     this.toastText = '';
     this.toastTimer = 0;
+    this.tutorial.reset();
   }
 
   getTutorialHint(currentRoom) {
@@ -98,6 +101,8 @@ export class GameScene {
 
     const center = this.player.getCenter();
     const currentRoom = this.map.getRoomAt(center.x, center.y);
+
+    this.tutorial.update(dt, this.player, currentRoom);
 
     // Level 1 complete check
     if (this.map.isInExit(center.x, center.y)) {
@@ -173,12 +178,10 @@ export class GameScene {
 
     this.player.render(renderer);
 
-    const center = this.player.getCenter();
-    const currentRoom = this.map.getRoomAt(center.x, center.y);
     const maxGuardSuspicion = this.guards.reduce((m, g) => Math.max(m, g.suspicion), 0);
     const effectiveSuspicion = Math.max(this.suspicion, maxGuardSuspicion);
 
-    this.drawTutorialBanner(renderer.ctx, renderer.width, this.getTutorialHint(currentRoom));
+    this.tutorial.render(renderer.ctx, renderer.width);
     this.drawPrompt(renderer.ctx);
     this.drawToast(renderer.ctx, renderer.width);
     this.drawDisguiseHud(renderer.ctx, renderer.height);
