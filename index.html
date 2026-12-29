@@ -18,6 +18,18 @@
 
     <div class="canvas-wrapper">
       <canvas id="game-canvas" width="960" height="540" aria-label="Disguise Run Game Canvas"></canvas>
+
+      <section id="game-overlay" class="game-overlay is-visible" aria-live="polite">
+        <div class="screen-card">
+          <p id="overlay-eyebrow" class="overlay-eyebrow">STEALTH ACTION</p>
+          <h2 id="overlay-title">DISGUISE RUN</h2>
+          <p id="overlay-message" class="overlay-message">Blend in. Stay unnoticed. Reach the exit.</p>
+          <div id="overlay-actions" class="overlay-actions">
+            <button id="play-button" class="menu-button primary" type="button">PLAY</button>
+            <button id="continue-button" class="menu-button" type="button">CONTINUE</button>
+          </div>
+        </div>
+      </section>
     </div>
 
     <footer class="game-controls">

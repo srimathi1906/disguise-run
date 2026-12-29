@@ -59,6 +59,7 @@ body {
 }
 
 .canvas-wrapper {
+  position: relative;
   width: 100%;
   aspect-ratio: 16 / 9;
   background: #0a0c12;
@@ -72,6 +73,89 @@ body {
   display: block;
   width: 100%;
   height: 100%;
+}
+
+.game-overlay {
+  position: absolute;
+  inset: 0;
+  display: none;
+  place-items: center;
+  padding: 1.5rem;
+  background: rgba(10, 12, 18, 0.82);
+  backdrop-filter: blur(5px);
+  z-index: 10;
+}
+
+.game-overlay.is-visible {
+  display: grid;
+}
+
+.screen-card {
+  width: min(520px, 92%);
+  padding: 2.25rem;
+  text-align: center;
+  background: rgba(15, 23, 42, 0.96);
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  border-radius: 14px;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.5);
+}
+
+.overlay-eyebrow {
+  margin-bottom: 0.55rem;
+  color: #38bdf8;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+}
+
+.screen-card h2 {
+  font-size: clamp(2rem, 6vw, 3.25rem);
+  letter-spacing: 0.06em;
+}
+
+.overlay-message {
+  min-height: 3.2em;
+  margin: 0.85rem auto 1.4rem;
+  color: #cbd5e1;
+  line-height: 1.55;
+}
+
+.overlay-actions {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+}
+
+.menu-button {
+  min-width: 130px;
+  padding: 0.72rem 1.1rem;
+  color: #e6ebf5;
+  background: #182033;
+  border: 1px solid #475569;
+  border-radius: 7px;
+  font: 800 0.78rem ui-monospace, SFMono-Regular, Menlo, monospace;
+  cursor: pointer;
+  transition: transform 120ms ease, border-color 120ms ease, background 120ms ease;
+}
+
+.menu-button:hover,
+.menu-button:focus-visible {
+  border-color: #38bdf8;
+  background: #202c43;
+  outline: none;
+  transform: translateY(-1px);
+}
+
+.menu-button.primary {
+  color: #07111f;
+  background: #38bdf8;
+  border-color: #38bdf8;
+}
+
+.menu-button.danger {
+  color: #fecaca;
+  border-color: #ef4444;
 }
 
 .game-controls {

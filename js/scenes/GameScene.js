@@ -369,46 +369,6 @@ export class GameScene {
     this.drawSuspicionBar(renderer.ctx, renderer.width, effectiveSuspicion);
     this.drawScoreHud(renderer.ctx, renderer.width);
 
-    if (this.failed) {
-      this.drawEndOverlay(
-        renderer.ctx,
-        renderer.width,
-        renderer.height,
-        'CAUGHT!',
-        '#ef4444',
-        this.failReason,
-        [
-          {
-            label: 'RESTART LEVEL 1 (R)',
-            color: '#facc15',
-            action: () => this.init(),
-          },
-        ]
-      );
-    } else if (this.completed) {
-      this.drawEndOverlay(
-        renderer.ctx,
-        renderer.width,
-        renderer.height,
-        'LEVEL 1 COMPLETE!',
-        '#4ade80',
-        `Final Score: ${this.finalScore}  •  Time: ${this.elapsedTime.toFixed(1)}s  •  Peak Suspicion: ${Math.round(this.maxSuspicionReached * 100)}%`,
-        [
-          {
-            label: this.level === 1 ? 'LEVEL 2 → (ENTER)' : 'PLAY LEVEL 1 (ENTER)',
-            color: '#4ade80',
-            action: () => {
-              this.init(this.level === 1 ? 2 : 1);
-            },
-          },
-          {
-            label: `RESTART LEVEL ${this.level} (R)`,
-            color: '#94a3b8',
-            action: () => this.init(this.level),
-          },
-        ]
-      );
-    }
   }
 
   drawCountdownHud(ctx, canvasWidth) {
