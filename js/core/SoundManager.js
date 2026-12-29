@@ -5,6 +5,9 @@ export class SoundManager {
     this.ctx = null;
     this.enabled = true;
     this.lastTickTime = 0;
+    this.lastStepTime = 0;
+    this.musicTimer = null;
+    this.musicStep = 0;
   }
 
   unlock() {
@@ -18,6 +21,19 @@ export class SoundManager {
     if (this.ctx && this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
     }
+    this.startMusic();
+  }
+
+  startMusic() {
+    if (this.musicTimer || !this.enabled) return;
+    // Subtle stealth bassline pattern (Hz)
+    const bassNotes = [110, 110, 130.81, 110, 98, 98, 123.47, 110];
+    this.musicTimer = setInterval(() => {
+      if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
+      const freq = bassNotes[this.musicStep % bassNotes.length];
+      this.musicStep += 1;
+      this.playTone({ freq, duration: 0.24, type: 'triangle', volume: 0.025 });
+    }, 460);
   }
 
   playTone({ freq = 440, endFreq = null, duration = 0.12, type = 'sine', volume = 0.08 }) {
@@ -41,6 +57,22 @@ export class SoundManager {
     osc.stop(now + duration);
   }
 
+  playFootstep(isRunning = false) {
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    const now = performance.now();
+    const interval = isRunning ? 210 : 340;
+    if (now - this.lastStepTime < interval) return;
+    this.lastStepTime = now;
+
+    this.playTone({
+      freq: isRunning ? 140 : 105,
+      endFreq: 55,
+      duration: 0.045,
+      type: 'sine',
+      volume: isRunning ? 0.04 : 0.025,
+    });
+  }
+
   playDisguiseSwitch() {
     this.unlock();
     this.playTone({ freq: 340, endFreq: 680, duration: 0.09, type: 'triangle', volume: 0.09 });
@@ -49,7 +81,6 @@ export class SoundManager {
   playSuspicionTick(level) {
     if (!this.ctx || this.ctx.state !== 'running') return;
     const now = performance.now();
-    // Faster ticks as suspicion gets closer to 100%
     const interval = Math.max(140, 460 - level * 320);
     if (now - this.lastTickTime < interval) return;
     this.lastTickTime = now;

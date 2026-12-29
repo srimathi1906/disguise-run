@@ -200,6 +200,12 @@ export class GameScene {
       this.showToast(`DISGUISE: ${this.player.currentDisguise.name}`);
     }
 
+    // Unlock audio & play rhythmic footsteps while moving
+    if (this.player.state === 'walk' || this.player.state === 'run') {
+      this.sound.unlock();
+      this.sound.playFootstep(this.player.state === 'run');
+    }
+
     const visionOccluders = [
       ...this.map.walls,
       ...this.map.doors.filter((d) => d.openAmount < 0.7),
@@ -339,6 +345,18 @@ export class GameScene {
     const maxGuardSuspicion = this.guards.reduce((m, g) => Math.max(m, g.suspicion), 0);
     const effectiveSuspicion = Math.max(this.suspicion, maxGuardSuspicion);
     this.maxSuspicionReached = Math.max(this.maxSuspicionReached, effectiveSuspicion);
+
+    // Subtle pulsing security light overlay when suspicion is elevated
+    if (effectiveSuspicion > 0.2 && !this.failed && !this.completed) {
+      const pulse = 0.06 + 0.08 * Math.abs(Math.sin(performance.now() * 0.006));
+      renderer.ctx.save();
+      renderer.ctx.fillStyle =
+        effectiveSuspicion > 0.6
+          ? `rgba(239, 68, 68, ${pulse})`
+          : `rgba(245, 158, 11, ${pulse * 0.7})`;
+      renderer.ctx.fillRect(0, 0, renderer.width, renderer.height);
+      renderer.ctx.restore();
+    }
 
     if (this.level === 1) {
       this.tutorial.render(renderer.ctx, renderer.width);
