@@ -1,15 +1,57 @@
 import { Entity } from './Entity.js';
 
+export const GUARD_TYPES = {
+  security: {
+    id: 'security',
+    label: 'SECURITY',
+    uniform: '#1e293b',
+    trim: '#0f172a',
+    hatColor: '#0f172a',
+    hat: 'cap',
+    acceptedDisguises: ['guard'],
+    visionRange: 130,
+    visionAngle: Math.PI / 3,
+    speed: 62,
+  },
+  supervisor: {
+    id: 'supervisor',
+    label: 'SUPERVISOR',
+    uniform: '#9a3412',
+    trim: '#7c2d12',
+    hatColor: '#f8fafc',
+    hat: 'hardhat',
+    acceptedDisguises: ['maintenance', 'guard'],
+    visionRange: 120,
+    visionAngle: Math.PI / 3,
+    speed: 68,
+  },
+  office_sec: {
+    id: 'office_sec',
+    label: 'OFFICE SEC',
+    uniform: '#334155',
+    trim: '#1e293b',
+    hatColor: '#475569',
+    hat: 'earpiece',
+    acceptedDisguises: ['office', 'guard'],
+    visionRange: 125,
+    visionAngle: (Math.PI * 70) / 180,
+    speed: 72,
+  },
+};
+
 export class Guard extends Entity {
-  constructor({ waypoints, speed = 68, visionRange = 125, visionAngle = Math.PI / 3 }) {
+  constructor({ type = 'security', waypoints }) {
     const start = waypoints[0];
+    const typeConfig = GUARD_TYPES[type] || GUARD_TYPES.security;
     super({ x: start.x, y: start.y, width: 26, height: 26 });
 
+    this.type = typeConfig.id;
+    this.typeConfig = typeConfig;
     this.waypoints = waypoints;
     this.waypointIndex = 1 % waypoints.length;
-    this.speed = speed;
-    this.visionRange = visionRange;
-    this.visionAngle = visionAngle;
+    this.speed = typeConfig.speed;
+    this.visionRange = typeConfig.visionRange;
+    this.visionAngle = typeConfig.visionAngle;
     this.facingAngle = 0;
     this.animTime = 0;
 
@@ -18,8 +60,14 @@ export class Guard extends Entity {
     this.suspicion = 0; // 0..1
   }
 
-  update(dt, player, currentRoom) {
-    // Move along patrol loop
+  recognizesDisguise(disguiseId) {
+    return this.typeConfig.acceptedDisguises.includes(disguiseId);
+  }
+
+  update(dt, player) {
+    // Pause patrol slightly when actively suspicious/alerting
+    const moveScale = this.alertState === 'alert' ? 0 : this.alertState === 'suspicious' ? 0.35 : 1;
+
     const target = this.waypoints[this.waypointIndex];
     const dx = target.x - this.x;
     const dy = target.y - this.y;
@@ -27,16 +75,16 @@ export class Guard extends Entity {
 
     if (dist < 4) {
       this.waypointIndex = (this.waypointIndex + 1) % this.waypoints.length;
-    } else {
+    } else if (moveScale > 0) {
       const moveAngle = Math.atan2(dy, dx);
-      this.x += Math.cos(moveAngle) * this.speed * dt;
-      this.y += Math.sin(moveAngle) * this.speed * dt;
+      this.x += Math.cos(moveAngle) * this.speed * moveScale * dt;
+      this.y += Math.sin(moveAngle) * this.speed * moveScale * dt;
       this.facingAngle = moveAngle;
     }
 
-    this.animTime += dt * 7;
+    this.animTime += dt * (moveScale > 0 ? 7 : 2);
 
-    // Check vision cone & disguise recognition rules
+    // Detection cone check
     const playerCenter = player.getCenter();
     const pdx = playerCenter.x - this.x;
     const pdy = playerCenter.y - this.y;
@@ -52,31 +100,34 @@ export class Guard extends Entity {
       }
     }
 
-    const allowed =
-      !currentRoom ||
-      !currentRoom.allowedDisguises ||
-      currentRoom.allowedDisguises.includes(player.currentDisguise.id);
+    const validDisguise = this.recognizesDisguise(player.currentDisguise.id);
 
-    if (seesPlayer && !allowed) {
-      this.suspicion = Math.min(1, this.suspicion + dt * 1.4);
-      this.alertState = this.suspicion >= 0.9 ? 'alert' : 'suspicious';
+    if (seesPlayer && !validDisguise) {
+      // Closer players get recognized faster
+      const distanceBoost = 1 + (1 - pDist / this.visionRange) * 0.8;
+      this.suspicion = Math.min(1, this.suspicion + dt * 1.1 * distanceBoost);
+      this.alertState = this.suspicion >= 0.92 ? 'alert' : 'suspicious';
+
+      // Track the player while suspicious/alert
+      this.facingAngle = Math.atan2(pdy, pdx);
     } else {
-      this.suspicion = Math.max(0, this.suspicion - dt * 0.9);
+      this.suspicion = Math.max(0, this.suspicion - dt * 0.95);
       this.alertState = this.suspicion > 0.15 ? 'suspicious' : 'clear';
     }
   }
 
   render(renderer) {
     const { ctx } = renderer;
+    const cfg = this.typeConfig;
 
     ctx.save();
 
     // Vision cone
     const coneColor =
       this.alertState === 'alert'
-        ? 'rgba(239, 68, 68, 0.30)'
+        ? 'rgba(239, 68, 68, 0.34)'
         : this.alertState === 'suspicious'
-          ? 'rgba(245, 158, 11, 0.25)'
+          ? 'rgba(245, 158, 11, 0.26)'
           : 'rgba(250, 204, 21, 0.14)';
 
     ctx.fillStyle = coneColor;
@@ -92,6 +143,13 @@ export class Guard extends Entity {
     ctx.closePath();
     ctx.fill();
 
+    // Subtle cone outline when suspicious/alert
+    if (this.alertState !== 'clear') {
+      ctx.strokeStyle = this.alertState === 'alert' ? '#ef4444' : '#f59e0b';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+
     // Shadow
     ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
     ctx.beginPath();
@@ -99,7 +157,8 @@ export class Guard extends Entity {
     ctx.fill();
 
     // Guard body
-    const stride = Math.sin(this.animTime) * 3.5;
+    const stride = this.alertState === 'alert' ? 0 : Math.sin(this.animTime) * 3.5;
+    ctx.save();
     ctx.translate(this.x, this.y);
     ctx.rotate(this.facingAngle + Math.PI / 2);
 
@@ -118,32 +177,84 @@ export class Guard extends Entity {
     ctx.fill();
     ctx.stroke();
 
-    // Shoulders (dark security uniform)
-    ctx.fillStyle = '#334155';
+    // Shoulders
+    ctx.fillStyle = cfg.uniform;
     ctx.beginPath();
     ctx.roundRect(-12, -9, 24, 17, 7);
     ctx.fill();
     ctx.stroke();
 
-    // Head + security cap
+    // Type-specific uniform detail
+    if (cfg.id === 'security') {
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(4, -5, 4, 4);
+    } else if (cfg.id === 'supervisor') {
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillRect(-10, 0, 20, 2.5);
+    } else if (cfg.id === 'office_sec') {
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(-3.5, -9, 7, 4.5);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(-1, -7.5, 2, 7);
+    }
+
+    // Head
     ctx.fillStyle = '#fed7aa';
     ctx.beginPath();
     ctx.arc(0, -2, 7.5, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = '#0f172a';
-    ctx.beginPath();
-    ctx.arc(0, -2, 7.5, Math.PI, 0);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillRect(-6, -10.5, 12, 3.5);
+    // Headgear per guard type
+    if (cfg.hat === 'cap') {
+      ctx.fillStyle = cfg.hatColor;
+      ctx.beginPath();
+      ctx.arc(0, -2, 7.5, Math.PI, 0);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillRect(-6, -10.5, 12, 3.5);
+    } else if (cfg.hat === 'hardhat') {
+      ctx.fillStyle = cfg.hatColor;
+      ctx.beginPath();
+      ctx.arc(0, -3, 8.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      // Hair + earpiece dot
+      ctx.fillStyle = '#1e293b';
+      ctx.beginPath();
+      ctx.arc(0, -3, 7, Math.PI * 0.9, Math.PI * 2.1);
+      ctx.fill();
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath();
+      ctx.arc(7.5, -2, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     ctx.restore();
 
-    // Floating alert icon (?, !)
-    if (this.alertState !== 'clear') {
+    // Small type label below guard
+    ctx.font = '700 8px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.72)';
+    ctx.fillText(cfg.label, this.x, this.y + 15);
+
+    // Suspicion arc gauge & floating ?, !
+    if (this.suspicion > 0.05) {
       ctx.save();
+      ctx.strokeStyle = this.alertState === 'alert' ? '#ef4444' : '#facc15';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(
+        this.x,
+        this.y,
+        19,
+        -Math.PI / 2,
+        -Math.PI / 2 + Math.PI * 2 * this.suspicion
+      );
+      ctx.stroke();
+
       const icon = this.alertState === 'alert' ? '!' : '?';
       ctx.font = '800 16px system-ui, sans-serif';
       ctx.textAlign = 'center';
@@ -151,9 +262,11 @@ export class Guard extends Entity {
       ctx.fillStyle = this.alertState === 'alert' ? '#ef4444' : '#facc15';
       ctx.strokeStyle = '#0b0f19';
       ctx.lineWidth = 3;
-      ctx.strokeText(icon, this.x, this.y - 16);
-      ctx.fillText(icon, this.x, this.y - 16);
+      ctx.strokeText(icon, this.x, this.y - 20);
+      ctx.fillText(icon, this.x, this.y - 20);
       ctx.restore();
     }
+
+    ctx.restore();
   }
 }

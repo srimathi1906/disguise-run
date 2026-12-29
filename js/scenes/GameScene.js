@@ -23,13 +23,18 @@ export class GameScene {
       config: this.config,
     });
 
-    // Spawn patrolling guards matching the facility's patrol zones
+    // Spawn specialized guard types matching the facility's patrol zones
+    const zoneTypes = {
+      'PATROL A': 'office_sec',
+      'PATROL B': 'security',
+      'PATROL C': 'supervisor',
+    };
+
     this.guards = this.map.patrolZones.map(
       (zone) =>
         new Guard({
+          type: zoneTypes[zone.label] || 'security',
           waypoints: zone.points,
-          speed: zone.label === 'PATROL B' ? 62 : 70,
-          visionRange: 120,
         })
     );
   }
@@ -73,9 +78,29 @@ export class GameScene {
     }
 
     this.player.render(renderer);
+    const isAlert = this.guards.some((g) => g.alertState === 'alert');
     this.drawPrompt(renderer.ctx);
     this.drawToast(renderer.ctx, renderer.width);
     this.drawDisguiseHud(renderer.ctx, renderer.height);
+
+    if (isAlert) {
+      this.drawAlertBanner(renderer.ctx, renderer.width);
+    }
+  }
+
+  drawAlertBanner(ctx, canvasWidth) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(239, 68, 68, 0.92)';
+    ctx.beginPath();
+    ctx.roundRect(canvasWidth / 2 - 120, 62, 240, 26, 6);
+    ctx.fill();
+
+    ctx.fillStyle = '#fff';
+    ctx.font = '800 11px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('SPOTTED! SWITCH DISGUISE', canvasWidth / 2, 75.5);
+    ctx.restore();
   }
 
   drawDisguiseHud(ctx, canvasHeight) {
