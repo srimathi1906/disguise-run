@@ -1,7 +1,7 @@
 export class Renderer {
   constructor(canvas, { width, height, backgroundColor }) {
     this.canvas = canvas;
-    this.ctx = canvas.getContext('2d');
+    this.ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
     this.width = width;
     this.height = height;
     this.backgroundColor = backgroundColor;

@@ -19,6 +19,7 @@ export class Engine {
     this.fpsTimer = 0;
     this.frameCount = 0;
     this.fps = 0;
+    this.needsRender = true;
 
     this.loop = new GameLoop({
       maxDeltaTime: config.loop.maxDeltaTime,
@@ -29,6 +30,10 @@ export class Engine {
 
   start() {
     this.input.attach();
+    this.onVisibilityChange = () => {
+      if (document.hidden && this.screen === 'playing') this.pause();
+    };
+    document.addEventListener('visibilitychange', this.onVisibilityChange);
     this.scene.init();
     this.loop.start();
     this.bindOverlay();
@@ -50,6 +55,9 @@ export class Engine {
   stop() {
     this.loop.stop();
     this.input.detach();
+    if (this.onVisibilityChange) {
+      document.removeEventListener('visibilitychange', this.onVisibilityChange);
+    }
     if (this.onCanvasClick) {
       this.canvas.removeEventListener('click', this.onCanvasClick);
     }
@@ -77,7 +85,11 @@ export class Engine {
   }
 
   saveProgress() {
-    localStorage.setItem('disguise-run-progress', JSON.stringify(this.progress));
+    try {
+      localStorage.setItem('disguise-run-progress', JSON.stringify(this.progress));
+    } catch {
+      // Keep the in-memory progress available when storage is blocked.
+    }
   }
 
   bindOverlay() {
@@ -94,6 +106,7 @@ export class Engine {
   }
 
   setOverlay({ eyebrow, title, message, buttons }) {
+    this.needsRender = true;
     this.overlayEyebrow.textContent = eyebrow;
     this.overlayTitle.textContent = title;
     this.overlayMessage.textContent = message;
@@ -113,6 +126,7 @@ export class Engine {
 
   hideOverlay() {
     this.overlay.classList.remove('is-visible');
+    this.needsRender = true;
   }
 
   showMenu() {
@@ -138,6 +152,7 @@ export class Engine {
     this.scene.init(level);
     this.screen = 'playing';
     this.paused = false;
+    this.needsRender = true;
     this.hideOverlay();
     this.updateHud();
   }
@@ -145,6 +160,7 @@ export class Engine {
   pause() {
     this.screen = 'paused';
     this.paused = true;
+    this.needsRender = true;
     this.setOverlay({
       eyebrow: `LEVEL ${this.scene.level}`,
       title: 'PAUSED',
@@ -161,6 +177,7 @@ export class Engine {
   resume() {
     this.screen = 'playing';
     this.paused = false;
+    this.needsRender = true;
     this.hideOverlay();
     this.updateHud();
   }
@@ -172,6 +189,7 @@ export class Engine {
   showGameOver() {
     this.screen = 'gameover';
     this.paused = true;
+    this.needsRender = true;
     this.setOverlay({
       eyebrow: `LEVEL ${this.scene.level} - GAME OVER`,
       title: 'CAUGHT',
@@ -187,6 +205,7 @@ export class Engine {
   showLevelComplete() {
     this.screen = 'complete';
     this.paused = true;
+    this.needsRender = true;
     this.progress.highScore = Math.max(this.progress.highScore, this.scene.finalScore);
     if (this.scene.level === 1) {
       this.progress.unlockedLevel = 2;
@@ -224,6 +243,7 @@ export class Engine {
 
     if (this.screen === 'playing') {
       this.scene.update(dt, this.input);
+      this.needsRender = true;
       if (this.scene.failed) this.showGameOver();
       else if (this.scene.completed) this.showLevelComplete();
     }
@@ -242,8 +262,10 @@ export class Engine {
   }
 
   render() {
+    if (!this.needsRender) return;
     this.renderer.clear();
     this.scene.render(this.renderer);
+    this.needsRender = false;
   }
 
   updateHud() {
