@@ -16,8 +16,13 @@ export class GameScene {
     this.toastText = '';
     this.toastTimer = 0;
 
-    // Detection, failure & win state
+    // Detection, failure, win & scoring state
     this.suspicion = 0;
+    this.maxSuspicionReached = 0;
+    this.elapsedTime = 0;
+    this.finalScore = 0;
+    this.particles = [];
+    this.endButtons = [];
     this.failed = false;
     this.completed = false;
     this.failReason = '';
@@ -45,6 +50,11 @@ export class GameScene {
     });
 
     this.suspicion = 0;
+    this.maxSuspicionReached = 0;
+    this.elapsedTime = 0;
+    this.finalScore = 0;
+    this.particles = [];
+    this.endButtons = [];
     this.failed = false;
     this.completed = false;
     this.failReason = '';
@@ -52,6 +62,39 @@ export class GameScene {
     this.toastText = '';
     this.toastTimer = 0;
     this.tutorial.reset();
+  }
+
+  handleClick(x, y) {
+    if (!this.failed && !this.completed) return;
+    for (const btn of this.endButtons) {
+      if (x >= btn.x && x <= btn.x + btn.w && y >= btn.y && y <= btn.y + btn.h) {
+        btn.action();
+        return;
+      }
+    }
+  }
+
+  spawnVictoryConfetti() {
+    const colors = ['#4ade80', '#38bdf8', '#facc15', '#f472b6', '#ffffff'];
+    this.particles = [];
+    for (let i = 0; i < 65; i++) {
+      this.particles.push({
+        x: this.config.canvas.width / 2 + (Math.random() - 0.5) * 260,
+        y: this.config.canvas.height / 2 + 20,
+        vx: (Math.random() - 0.5) * 320,
+        vy: -140 - Math.random() * 240,
+        size: 5 + Math.random() * 6,
+        color: colors[i % colors.length],
+        life: 2.2 + Math.random() * 1.4,
+      });
+    }
+  }
+
+  computeScore() {
+    const base = 1000;
+    const timeBonus = Math.max(0, Math.round((60 - this.elapsedTime) * 10));
+    const stealthBonus = Math.round((1 - this.maxSuspicionReached) * 500);
+    return base + timeBonus + stealthBonus;
   }
 
   getTutorialHint(currentRoom) {
@@ -78,11 +121,27 @@ export class GameScene {
 
   update(dt, input) {
     if (this.failed || this.completed) {
-      if (input.wasPressed('KeyR') || input.wasPressed('Enter') || input.wasPressed('Space')) {
+      // Animate victory confetti
+      for (const p of this.particles) {
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.vy += 320 * dt;
+        p.life -= dt;
+      }
+      this.particles = this.particles.filter((p) => p.life > 0);
+
+      if (input.wasPressed('KeyR')) {
+        this.init();
+      } else if (this.completed && input.wasPressed('Enter')) {
+        this.showToast('Level 2 coming soon! Replaying Level 1.');
+        this.init();
+      } else if (this.failed && (input.wasPressed('Enter') || input.wasPressed('Space'))) {
         this.init();
       }
       return;
     }
+
+    this.elapsedTime += dt;
 
     if (this.graceTimer > 0) {
       this.graceTimer = Math.max(0, this.graceTimer - dt);
@@ -110,6 +169,8 @@ export class GameScene {
     // Level 1 complete check
     if (this.map.isInExit(center.x, center.y)) {
       this.completed = true;
+      this.finalScore = this.computeScore();
+      this.spawnVictoryConfetti();
       this.sound.playVictory();
       return;
     }
@@ -143,6 +204,7 @@ export class GameScene {
     }
 
     const effectiveSuspicion = Math.max(this.suspicion, maxGuardSuspicion);
+    this.maxSuspicionReached = Math.max(this.maxSuspicionReached, effectiveSuspicion);
 
     // Subtle rising tension tick while player still has time to escape
     if (effectiveSuspicion > 0.18 && effectiveSuspicion < 0.98) {
@@ -191,6 +253,7 @@ export class GameScene {
 
     const maxGuardSuspicion = this.guards.reduce((m, g) => Math.max(m, g.suspicion), 0);
     const effectiveSuspicion = Math.max(this.suspicion, maxGuardSuspicion);
+    this.maxSuspicionReached = Math.max(this.maxSuspicionReached, effectiveSuspicion);
 
     this.tutorial.render(renderer.ctx, renderer.width);
     this.drawPrompt(renderer.ctx);
@@ -199,7 +262,21 @@ export class GameScene {
     this.drawSuspicionBar(renderer.ctx, renderer.width, effectiveSuspicion);
 
     if (this.failed) {
-      this.drawEndOverlay(renderer.ctx, renderer.width, renderer.height, 'CAUGHT!', '#ef4444', this.failReason);
+      this.drawEndOverlay(
+        renderer.ctx,
+        renderer.width,
+        renderer.height,
+        'CAUGHT!',
+        '#ef4444',
+        this.failReason,
+        [
+          {
+            label: 'RESTART LEVEL 1 (R)',
+            color: '#facc15',
+            action: () => this.init(),
+          },
+        ]
+      );
     } else if (this.completed) {
       this.drawEndOverlay(
         renderer.ctx,
@@ -207,7 +284,22 @@ export class GameScene {
         renderer.height,
         'LEVEL 1 COMPLETE!',
         '#4ade80',
-        'You mastered disguise switching for all 3 guard types.'
+        `Final Score: ${this.finalScore}  •  Time: ${this.elapsedTime.toFixed(1)}s  •  Peak Suspicion: ${Math.round(this.maxSuspicionReached * 100)}%`,
+        [
+          {
+            label: 'LEVEL 2 → (ENTER)',
+            color: '#4ade80',
+            action: () => {
+              this.init();
+              this.showToast('Level 2 coming next! Replaying Level 1.');
+            },
+          },
+          {
+            label: 'RESTART LEVEL 1 (R)',
+            color: '#94a3b8',
+            action: () => this.init(),
+          },
+        ]
       );
     }
   }
@@ -265,25 +357,56 @@ export class GameScene {
     ctx.restore();
   }
 
-  drawEndOverlay(ctx, width, height, title, color, subtitle) {
+  drawEndOverlay(ctx, width, height, title, color, subtitle, buttons = []) {
     ctx.save();
-    ctx.fillStyle = 'rgba(10, 12, 18, 0.80)';
+    ctx.fillStyle = 'rgba(10, 12, 18, 0.82)';
     ctx.fillRect(0, 0, width, height);
+
+    // Draw confetti particles behind text
+    for (const p of this.particles) {
+      ctx.globalAlpha = Math.min(1, p.life);
+      ctx.fillStyle = p.color;
+      ctx.fillRect(p.x, p.y, p.size, p.size * 0.7);
+    }
+    ctx.globalAlpha = 1;
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
 
     ctx.fillStyle = color;
     ctx.font = '800 44px system-ui, sans-serif';
-    ctx.fillText(title, width / 2, height / 2 - 28);
+    ctx.fillText(title, width / 2, height / 2 - 48);
 
     ctx.fillStyle = '#e2e8f0';
-    ctx.font = '600 15px system-ui, sans-serif';
-    ctx.fillText(subtitle, width / 2, height / 2 + 12);
+    ctx.font = '600 14px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillText(subtitle, width / 2, height / 2 - 6);
 
-    ctx.fillStyle = '#facc15';
-    ctx.font = '700 13px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.fillText('Press R, Enter, or Space to play again', width / 2, height / 2 + 48);
+    // Render clickable buttons
+    this.endButtons = [];
+    const btnW = 196;
+    const btnH = 38;
+    const gap = 14;
+    const totalW = buttons.length * btnW + Math.max(0, buttons.length - 1) * gap;
+    const startX = width / 2 - totalW / 2;
+    const btnY = height / 2 + 28;
+
+    buttons.forEach((btn, i) => {
+      const bx = startX + i * (btnW + gap);
+      this.endButtons.push({ x: bx, y: btnY, w: btnW, h: btnH, action: btn.action });
+
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.96)';
+      ctx.strokeStyle = btn.color;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(bx, btnY, btnW, btnH, 8);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = btn.color;
+      ctx.font = '700 11px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.fillText(btn.label, bx + btnW / 2, btnY + btnH / 2 + 0.5);
+    });
+
     ctx.restore();
   }
 

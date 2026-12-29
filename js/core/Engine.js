@@ -30,11 +30,25 @@ export class Engine {
     this.scene.init();
     this.loop.start();
     this.updateHud();
+
+    this.onCanvasClick = (event) => {
+      if (typeof this.scene.handleClick !== 'function') return;
+      const rect = this.canvas.getBoundingClientRect();
+      const scaleX = this.canvas.width / rect.width;
+      const scaleY = this.canvas.height / rect.height;
+      const x = (event.clientX - rect.left) * scaleX;
+      const y = (event.clientY - rect.top) * scaleY;
+      this.scene.handleClick(x, y);
+    };
+    this.canvas.addEventListener('click', this.onCanvasClick);
   }
 
   stop() {
     this.loop.stop();
     this.input.detach();
+    if (this.onCanvasClick) {
+      this.canvas.removeEventListener('click', this.onCanvasClick);
+    }
   }
 
   togglePause() {
