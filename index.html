@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Disguise Run</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <main class="game-shell">
+    <header class="game-hud">
+      <h1 class="game-title">Disguise Run</h1>
+      <div class="hud-stats">
+        <span id="hud-fps">FPS: 0</span>
+        <span id="hud-status">RUNNING</span>
+      </div>
+    </header>
+
+    <div class="canvas-wrapper">
+      <canvas id="game-canvas" width="960" height="540" aria-label="Disguise Run Game Canvas"></canvas>
+    </div>
+
+    <footer class="game-controls">
+      <span>Move: <kbd>WASD</kbd> / <kbd>Arrows</kbd></span>
+      <span>Disguise: <kbd>E</kbd></span>
+      <span>Pause: <kbd>P</kbd> / <kbd>Esc</kbd></span>
+    </footer>
+  </main>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
