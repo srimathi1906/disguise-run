@@ -245,10 +245,13 @@ export class Guard extends Entity {
     ctx.fillStyle = 'rgba(226, 232, 240, 0.72)';
     ctx.fillText(cfg.label, this.x, this.y + 15);
 
-    // Suspicion arc gauge & floating ?, !
+    // Suspicion bar + arc gauge & floating ?, ! above guard
     if (this.suspicion > 0.05) {
       ctx.save();
-      ctx.strokeStyle = this.alertState === 'alert' ? '#ef4444' : '#facc15';
+      const barColor = this.alertState === 'alert' ? '#ef4444' : this.suspicion > 0.55 ? '#f97316' : '#facc15';
+
+      // Radial arc around guard
+      ctx.strokeStyle = barColor;
       ctx.lineWidth = 3;
       ctx.beginPath();
       ctx.arc(
@@ -260,15 +263,25 @@ export class Guard extends Entity {
       );
       ctx.stroke();
 
+      // Horizontal suspicion bar above guard
+      const bw = 36;
+      const bh = 5;
+      const bx = this.x - bw / 2;
+      const by = this.y - 28;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+      ctx.fillRect(bx - 1, by - 1, bw + 2, bh + 2);
+      ctx.fillStyle = barColor;
+      ctx.fillRect(bx, by, bw * this.suspicion, bh);
+
       const icon = this.alertState === 'alert' ? '!' : '?';
-      ctx.font = '800 16px system-ui, sans-serif';
+      ctx.font = '800 15px system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'bottom';
-      ctx.fillStyle = this.alertState === 'alert' ? '#ef4444' : '#facc15';
+      ctx.fillStyle = barColor;
       ctx.strokeStyle = '#0b0f19';
       ctx.lineWidth = 3;
-      ctx.strokeText(icon, this.x, this.y - 20);
-      ctx.fillText(icon, this.x, this.y - 20);
+      ctx.strokeText(icon, this.x, by - 2);
+      ctx.fillText(icon, this.x, by - 2);
       ctx.restore();
     }
 

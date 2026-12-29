@@ -2,6 +2,7 @@ import { Player } from '../entities/Player.js';
 import { Guard } from '../entities/Guard.js';
 import { FacilityMap } from '../world/FacilityMap.js';
 import { TutorialManager } from '../ui/TutorialManager.js';
+import { SoundManager } from '../core/SoundManager.js';
 
 export class GameScene {
   constructor(config) {
@@ -10,6 +11,7 @@ export class GameScene {
     this.player = null;
     this.guards = [];
     this.tutorial = new TutorialManager();
+    this.sound = new SoundManager();
     this.activePrompt = null;
     this.toastText = '';
     this.toastTimer = 0;
@@ -91,6 +93,7 @@ export class GameScene {
     this.player.update(dt, input, this.map.getSolidRects());
 
     if (this.player.disguiseKey !== prevDisguise) {
+      this.sound.playDisguiseSwitch();
       this.showToast(`DISGUISE: ${this.player.currentDisguise.name}`);
     }
 
@@ -107,6 +110,7 @@ export class GameScene {
     // Level 1 complete check
     if (this.map.isInExit(center.x, center.y)) {
       this.completed = true;
+      this.sound.playVictory();
       return;
     }
 
@@ -140,14 +144,21 @@ export class GameScene {
 
     const effectiveSuspicion = Math.max(this.suspicion, maxGuardSuspicion);
 
+    // Subtle rising tension tick while player still has time to escape
+    if (effectiveSuspicion > 0.18 && effectiveSuspicion < 0.98) {
+      this.sound.playSuspicionTick(effectiveSuspicion);
+    }
+
     if (alertingGuard) {
       this.failed = true;
+      this.sound.playAlert();
       this.failReason = `Spotted by ${alertingGuard.typeConfig.label} wearing ${this.player.currentDisguise.name}`;
       return;
     }
 
     if (effectiveSuspicion >= 1) {
       this.failed = true;
+      this.sound.playAlert();
       this.failReason = currentRoom
         ? `Unauthorized entry detected in ${currentRoom.name}`
         : 'Security breach detected';
