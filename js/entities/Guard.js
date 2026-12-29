@@ -41,7 +41,7 @@ export const GUARD_TYPES = {
 };
 
 export class Guard extends Entity {
-  constructor({ type = 'security', waypoints }) {
+  constructor({ type = 'security', waypoints, patrolMode = 'pingpong' }) {
     const start = waypoints[0];
     const typeConfig = GUARD_TYPES[type] || GUARD_TYPES.security;
     super({ x: start.x, y: start.y, width: 26, height: 26 });
@@ -49,16 +49,32 @@ export class Guard extends Entity {
     this.type = typeConfig.id;
     this.typeConfig = typeConfig;
     this.waypoints = waypoints;
-    this.waypointIndex = 1 % waypoints.length;
+    this.patrolMode = patrolMode; // 'pingpong' | 'loop'
+    this.patrolDir = 1;
+    this.waypointIndex = waypoints.length > 1 ? 1 : 0;
     this.speed = typeConfig.speed;
     this.visionRange = typeConfig.visionRange;
     this.visionAngle = typeConfig.visionAngle;
     this.facingAngle = 0;
     this.animTime = 0;
 
+    // Waypoint pause & scan timer
+    this.scanTimer = 0;
+    this.scanBaseAngle = 0;
+
+    // Investigation target (coordinated security alert)
+    this.investigateTarget = null;
+    this.investigateTimer = 0;
+
     // Recognition state: 'clear' | 'suspicious' | 'alert'
     this.alertState = 'clear';
     this.suspicion = 0; // 0..1
+  }
+
+  investigate(x, y) {
+    if (this.alertState === 'alert') return;
+    this.investigateTarget = { x, y };
+    this.investigateTimer = 3.5;
   }
 
   recognizesDisguise(disguiseId) {
@@ -69,18 +85,47 @@ export class Guard extends Entity {
     // Pause patrol slightly when actively suspicious/alerting
     const moveScale = this.alertState === 'alert' ? 0 : this.alertState === 'suspicious' ? 0.35 : 1;
 
-    const target = this.waypoints[this.waypointIndex];
-    const dx = target.x - this.x;
-    const dy = target.y - this.y;
-    const dist = Math.hypot(dx, dy);
+    if (this.investigateTarget && this.alertState !== 'alert') {
+      this.investigateTimer -= dt;
+      const idx = this.investigateTarget.x - this.x;
+      const idy = this.investigateTarget.y - this.y;
+      const idist = Math.hypot(idx, idy);
+      if (idist > 14 && moveScale > 0) {
+        const a = Math.atan2(idy, idx);
+        this.x += Math.cos(a) * this.speed * 0.9 * dt;
+        this.y += Math.sin(a) * this.speed * 0.9 * dt;
+        this.facingAngle = a;
+      } else {
+        this.facingAngle += Math.sin(this.animTime * 0.8) * dt * 1.8;
+      }
+      if (this.investigateTimer <= 0) {
+        this.investigateTarget = null;
+      }
+    } else if (this.scanTimer > 0 && this.alertState === 'clear') {
+      this.scanTimer -= dt;
+      this.facingAngle = this.scanBaseAngle + Math.sin(this.scanTimer * 3.5) * 0.55;
+    } else {
+      const target = this.waypoints[this.waypointIndex];
+      const dx = target.x - this.x;
+      const dy = target.y - this.y;
+      const dist = Math.hypot(dx, dy);
 
-    if (dist < 4) {
-      this.waypointIndex = (this.waypointIndex + 1) % this.waypoints.length;
-    } else if (moveScale > 0) {
-      const moveAngle = Math.atan2(dy, dx);
-      this.x += Math.cos(moveAngle) * this.speed * moveScale * dt;
-      this.y += Math.sin(moveAngle) * this.speed * moveScale * dt;
-      this.facingAngle = moveAngle;
+      if (dist < 4) {
+        if (this.patrolMode === 'pingpong' && this.waypoints.length > 1) {
+          if (this.waypointIndex === this.waypoints.length - 1) this.patrolDir = -1;
+          else if (this.waypointIndex === 0) this.patrolDir = 1;
+          this.waypointIndex += this.patrolDir;
+        } else {
+          this.waypointIndex = (this.waypointIndex + 1) % this.waypoints.length;
+        }
+        this.scanTimer = 0.9;
+        this.scanBaseAngle = this.facingAngle;
+      } else if (moveScale > 0) {
+        const moveAngle = Math.atan2(dy, dx);
+        this.x += Math.cos(moveAngle) * this.speed * moveScale * dt;
+        this.y += Math.sin(moveAngle) * this.speed * moveScale * dt;
+        this.facingAngle = moveAngle;
+      }
     }
 
     this.animTime += dt * (moveScale > 0 ? 7 : 2);

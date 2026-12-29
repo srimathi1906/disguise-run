@@ -213,6 +213,15 @@ export class GameScene {
     for (const guard of this.guards) {
       if (this.graceTimer <= 0) {
         guard.update(dt, this.player, visionOccluders);
+
+        // Coordinate security alert in Level 2: if a guard is very suspicious, notify other guards to look toward the spot
+        if (this.level === 2 && guard.suspicion > 0.55 && guard.seesPlayer) {
+          for (const other of this.guards) {
+            if (other !== guard) {
+              other.investigate(center.x, center.y);
+            }
+          }
+        }
       }
       if (guard.suspicion > maxGuardSuspicion) {
         maxGuardSuspicion = guard.suspicion;
