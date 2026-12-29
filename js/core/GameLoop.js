@@ -8,6 +8,8 @@ export class GameLoop {
     this.rafId = null;
     this.lastTime = 0;
     this.tick = this.tick.bind(this);
+    this.accumulator = 0;
+    this.fixedDt = 1 / 60;
   }
 
   start() {
@@ -32,7 +34,11 @@ export class GameLoop {
     this.lastTime = now;
     const dt = Math.min(Math.max(rawDt, 0), this.maxDeltaTime);
 
-    this.update(dt);
+    this.accumulator += dt;
+    while (this.accumulator >= this.fixedDt) {
+      this.update(this.fixedDt);
+      this.accumulator -= this.fixedDt;
+    }
     this.render();
 
     this.rafId = requestAnimationFrame(this.tick);

@@ -24,6 +24,29 @@ export class InputHandler {
     this.target.addEventListener('keyup', this.onKeyUp);
     this.target.addEventListener('blur', this.onBlur);
     this.attached = true;
+    this.bindTouchControls();
+  }
+
+  bindTouchControls() {
+    const controls = document.querySelectorAll('[data-control]');
+    for (const control of controls) {
+      const code = control.dataset.control;
+      const press = (event) => {
+        event.preventDefault();
+        if (!this.pressedKeys.has(code)) this.justPressedKeys.add(code);
+        this.pressedKeys.add(code);
+        control.classList.add('is-active');
+      };
+      const release = (event) => {
+        event.preventDefault();
+        this.pressedKeys.delete(code);
+        control.classList.remove('is-active');
+      };
+      control.addEventListener('pointerdown', press);
+      control.addEventListener('pointerup', release);
+      control.addEventListener('pointercancel', release);
+      control.addEventListener('pointerleave', release);
+    }
   }
 
   detach() {
