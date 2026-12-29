@@ -1,4 +1,5 @@
 import { Entity } from './Entity.js';
+import { hasLineOfSight } from '../utils/helpers.js';
 
 export const GUARD_TYPES = {
   security: {
@@ -64,7 +65,7 @@ export class Guard extends Entity {
     return this.typeConfig.acceptedDisguises.includes(disguiseId);
   }
 
-  update(dt, player) {
+  update(dt, player, occluders = []) {
     // Pause patrol slightly when actively suspicious/alerting
     const moveScale = this.alertState === 'alert' ? 0 : this.alertState === 'suspicious' ? 0.35 : 1;
 
@@ -84,7 +85,7 @@ export class Guard extends Entity {
 
     this.animTime += dt * (moveScale > 0 ? 7 : 2);
 
-    // Detection cone check
+    // Detection cone + line-of-sight occlusion check
     const playerCenter = player.getCenter();
     const pdx = playerCenter.x - this.x;
     const pdy = playerCenter.y - this.y;
@@ -95,24 +96,28 @@ export class Guard extends Entity {
       const angleToPlayer = Math.atan2(pdy, pdx);
       let diff = (angleToPlayer - this.facingAngle + Math.PI) % (Math.PI * 2) - Math.PI;
       if (diff < -Math.PI) diff += Math.PI * 2;
-      if (Math.abs(diff) <= this.visionAngle / 2) {
+      if (
+        Math.abs(diff) <= this.visionAngle / 2 &&
+        hasLineOfSight(this.x, this.y, playerCenter.x, playerCenter.y, occluders)
+      ) {
         seesPlayer = true;
       }
     }
 
+    this.seesPlayer = seesPlayer;
     const validDisguise = this.recognizesDisguise(player.currentDisguise.id);
 
     if (seesPlayer && !validDisguise) {
       // Closer players get recognized faster
       const distanceBoost = 1 + (1 - pDist / this.visionRange) * 0.8;
-      this.suspicion = Math.min(1, this.suspicion + dt * 1.1 * distanceBoost);
-      this.alertState = this.suspicion >= 0.92 ? 'alert' : 'suspicious';
+      this.suspicion = Math.min(1, this.suspicion + dt * 0.95 * distanceBoost);
+      this.alertState = this.suspicion >= 0.98 ? 'alert' : 'suspicious';
 
       // Track the player while suspicious/alert
       this.facingAngle = Math.atan2(pdy, pdx);
     } else {
-      this.suspicion = Math.max(0, this.suspicion - dt * 0.95);
-      this.alertState = this.suspicion > 0.15 ? 'suspicious' : 'clear';
+      this.suspicion = Math.max(0, this.suspicion - dt * 0.75);
+      this.alertState = this.suspicion > 0.12 ? 'suspicious' : 'clear';
     }
   }
 

@@ -11,6 +11,12 @@ export class GameScene {
     this.activePrompt = null;
     this.toastText = '';
     this.toastTimer = 0;
+
+    // Detection & failure state
+    this.suspicion = 0; // 0..1 global exposure meter
+    this.failed = false;
+    this.failReason = '';
+    this.graceTimer = 1.0; // Brief spawn grace period
   }
 
   init() {
@@ -37,22 +43,89 @@ export class GameScene {
           waypoints: zone.points,
         })
     );
+
+    this.suspicion = 0;
+    this.failed = false;
+    this.failReason = '';
+    this.graceTimer = 1.0;
+    this.toastText = '';
+    this.toastTimer = 0;
   }
 
   update(dt, input) {
+    // Allow quick restart when caught
+    if (this.failed) {
+      if (input.wasPressed('KeyR') || input.wasPressed('Enter') || input.wasPressed('Space')) {
+        this.init();
+      }
+      return;
+    }
+
+    if (this.graceTimer > 0) {
+      this.graceTimer = Math.max(0, this.graceTimer - dt);
+    }
+
     const prevDisguise = this.player.disguiseKey;
     this.map.update(dt, this.player);
-    this.player.update(dt, input, this.map.getSolidRects());
+    const solids = this.map.getSolidRects();
+    this.player.update(dt, input, solids);
 
     if (this.player.disguiseKey !== prevDisguise) {
       this.showToast(`DISGUISE: ${this.player.currentDisguise.name}`);
     }
 
+    // Walls + closed doors block guard line of sight (props like desks do not fully hide)
+    const visionOccluders = [
+      ...this.map.walls,
+      ...this.map.doors.filter((d) => d.openAmount < 0.7),
+    ];
+
     const center = this.player.getCenter();
     const currentRoom = this.map.getRoomAt(center.x, center.y);
 
+    let maxGuardSuspicion = 0;
+    let alertingGuard = null;
+
     for (const guard of this.guards) {
-      guard.update(dt, this.player, currentRoom);
+      if (this.graceTimer <= 0) {
+        guard.update(dt, this.player, visionOccluders);
+      }
+      if (guard.suspicion > maxGuardSuspicion) {
+        maxGuardSuspicion = guard.suspicion;
+      }
+      if (guard.alertState === 'alert') {
+        alertingGuard = guard;
+      }
+    }
+
+    // Restricted area exposure check (slowly builds suspicion if unauthorized inside a restricted room)
+    const inRestrictedWrongDisguise =
+      currentRoom &&
+      currentRoom.restricted &&
+      currentRoom.allowedDisguises &&
+      !currentRoom.allowedDisguises.includes(this.player.currentDisguise.id);
+
+    if (this.graceTimer <= 0 && inRestrictedWrongDisguise) {
+      this.suspicion = Math.min(1, this.suspicion + dt * 0.22);
+    } else {
+      this.suspicion = Math.max(0, this.suspicion - dt * 0.35);
+    }
+
+    // Effective exposure is the higher of guard suspicion or restricted-area exposure
+    const effectiveSuspicion = Math.max(this.suspicion, maxGuardSuspicion);
+
+    if (alertingGuard) {
+      this.failed = true;
+      this.failReason = `Spotted by ${alertingGuard.typeConfig.label} wearing ${this.player.currentDisguise.name}`;
+      return;
+    }
+
+    if (effectiveSuspicion >= 1) {
+      this.failed = true;
+      this.failReason = currentRoom
+        ? `Unauthorized entry detected in ${currentRoom.name}`
+        : 'Security breach detected';
+      return;
     }
 
     this.activePrompt = this.map.getInteractiveNear(this.player);
@@ -78,28 +151,69 @@ export class GameScene {
     }
 
     this.player.render(renderer);
-    const isAlert = this.guards.some((g) => g.alertState === 'alert');
+
+    const maxGuardSuspicion = this.guards.reduce((m, g) => Math.max(m, g.suspicion), 0);
+    const effectiveSuspicion = Math.max(this.suspicion, maxGuardSuspicion);
+
     this.drawPrompt(renderer.ctx);
     this.drawToast(renderer.ctx, renderer.width);
     this.drawDisguiseHud(renderer.ctx, renderer.height);
+    this.drawSuspicionBar(renderer.ctx, renderer.width, effectiveSuspicion);
 
-    if (isAlert) {
-      this.drawAlertBanner(renderer.ctx, renderer.width);
+    if (this.failed) {
+      this.drawFailureOverlay(renderer.ctx, renderer.width, renderer.height);
     }
   }
 
-  drawAlertBanner(ctx, canvasWidth) {
-    ctx.save();
-    ctx.fillStyle = 'rgba(239, 68, 68, 0.92)';
-    ctx.beginPath();
-    ctx.roundRect(canvasWidth / 2 - 120, 62, 240, 26, 6);
-    ctx.fill();
+  drawSuspicionBar(ctx, canvasWidth, value) {
+    const barW = 160;
+    const barH = 12;
+    const x = canvasWidth - barW - 22;
+    const y = 24;
 
-    ctx.fillStyle = '#fff';
-    ctx.font = '800 11px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.save();
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+    ctx.strokeStyle = value > 0.65 ? '#ef4444' : value > 0.25 ? '#f59e0b' : 'rgba(148, 163, 184, 0.4)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(x - 6, y - 6, barW + 12, barH + 22, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = '700 8px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillText(`SUSPICION  ${Math.round(value * 100)}%`, x, y - 2);
+
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(x, y + 10, barW, 6);
+
+    const fillColor = value > 0.65 ? '#ef4444' : value > 0.25 ? '#f59e0b' : '#22c55e';
+    ctx.fillStyle = fillColor;
+    ctx.fillRect(x, y + 10, barW * value, 6);
+    ctx.restore();
+  }
+
+  drawFailureOverlay(ctx, width, height) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(10, 12, 18, 0.78)';
+    ctx.fillRect(0, 0, width, height);
+
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('SPOTTED! SWITCH DISGUISE', canvasWidth / 2, 75.5);
+
+    ctx.fillStyle = '#ef4444';
+    ctx.font = '800 48px system-ui, sans-serif';
+    ctx.fillText('CAUGHT!', width / 2, height / 2 - 28);
+
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = '600 15px system-ui, sans-serif';
+    ctx.fillText(this.failReason, width / 2, height / 2 + 12);
+
+    ctx.fillStyle = '#facc15';
+    ctx.font = '700 13px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillText('Press R, Enter, or Space to retry', width / 2, height / 2 + 48);
     ctx.restore();
   }
 
@@ -131,13 +245,11 @@ export class GameScene {
       ctx.fill();
       ctx.stroke();
 
-      // Color swatch dot
       ctx.fillStyle = d.suit;
       ctx.beginPath();
       ctx.arc(x + 15, startY + slotH / 2, 7, 0, Math.PI * 2);
       ctx.fill();
 
-      // Key & label
       ctx.fillStyle = active ? '#f8fafc' : '#94a3b8';
       ctx.font = '700 10px ui-monospace, SFMono-Regular, Menlo, monospace';
       ctx.textAlign = 'left';
@@ -149,7 +261,6 @@ export class GameScene {
       ctx.fillText(active ? 'ACTIVE' : 'SWITCH', x + 28, startY + slotH / 2 + 8);
     }
 
-    // Room clearance badge
     const badgeX = startX + keys.length * (slotW + gap) + 6;
     ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
     ctx.strokeStyle = isAllowed ? '#22c55e' : '#ef4444';
